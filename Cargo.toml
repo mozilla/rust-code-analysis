@@ -22,7 +22,7 @@ petgraph = "^0.8"
 regex = "^1.13"
 serde = { version = "^1.0", features = ["derive"] }
 termcolor = "^1.4"
-walkdir = "^2.5"
+walkdir = "^3.1"
 
 tree-sitter = "=0.27.2"
 tree-sitter-java = "=0.23.5"
