@@ -229,6 +229,27 @@ impl NArgs for CppCode {
     }
 }
 
+impl NArgs for JavaCode {
+    fn compute(node: &Node, stats: &mut Stats) {
+        if Self::is_func(node) {
+            compute_args::<Self>(node, &mut stats.fn_nargs);
+            return;
+        }
+
+        if Self::is_closure(node) {
+            // A lambda with one untyped parameter, like `x -> x + 1`, has an
+            // identifier and no parentheses as its parameters.
+            if let Some(params) = node.child_by_field_name("parameters")
+                && params.kind_id() == Java::Identifier
+            {
+                stats.closure_nargs += 1;
+                return;
+            }
+            compute_args::<Self>(node, &mut stats.closure_nargs);
+        }
+    }
+}
+
 implement_metric_trait!(
     [NArgs],
     PythonCode,
@@ -239,7 +260,6 @@ implement_metric_trait!(
     RustCode,
     PreprocCode,
     CcommentCode,
-    JavaCode,
     KotlinCode
 );
 
@@ -942,6 +962,106 @@ mod tests {
                       "functions_max": 2.0,
                       "closures_min": 0.0,
                       "closures_max": 1.0
+                    }"###
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn java_single_method() {
+        check_metrics::<JavaParser>(
+            "class X {
+                 int f(int a, int b) {
+                     if (a > b) {
+                         return a;
+                     }
+                     return b;
+                 }
+             }",
+            "foo.java",
+            |metric| {
+                // 1 method with 2 arguments
+                insta::assert_json_snapshot!(
+                    metric.nargs,
+                    @r###"
+                    {
+                      "total_functions": 2.0,
+                      "total_closures": 0.0,
+                      "average_functions": 2.0,
+                      "average_closures": 0.0,
+                      "total": 2.0,
+                      "average": 2.0,
+                      "functions_min": 0.0,
+                      "functions_max": 2.0,
+                      "closures_min": 0.0,
+                      "closures_max": 0.0
+                    }"###
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn java_methods() {
+        check_metrics::<JavaParser>(
+            "class X {
+                 X() {}
+                 void a() {}
+                 void b(int x) {}
+                 void c(int x, String... rest) {}
+             }",
+            "foo.java",
+            |metric| {
+                // 4 methods with 0, 0, 1 and 2 arguments
+                insta::assert_json_snapshot!(
+                    metric.nargs,
+                    @r###"
+                    {
+                      "total_functions": 3.0,
+                      "total_closures": 0.0,
+                      "average_functions": 0.75,
+                      "average_closures": 0.0,
+                      "total": 3.0,
+                      "average": 0.75,
+                      "functions_min": 0.0,
+                      "functions_max": 2.0,
+                      "closures_min": 0.0,
+                      "closures_max": 0.0
+                    }"###
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn java_lambdas() {
+        check_metrics::<JavaParser>(
+            "class X {
+                 void f() {
+                     Runnable r = () -> {};
+                     Function<Integer, Integer> g = x -> x;
+                     BiFunction<Integer, Integer, Integer> h = (a, b) -> a;
+                     BinaryOperator<Integer> k = (Integer a, Integer b) -> a;
+                 }
+             }",
+            "foo.java",
+            |metric| {
+                // 4 lambdas with 0, 1, 2 and 2 arguments
+                insta::assert_json_snapshot!(
+                    metric.nargs,
+                    @r###"
+                    {
+                      "total_functions": 0.0,
+                      "total_closures": 5.0,
+                      "average_functions": 0.0,
+                      "average_closures": 1.25,
+                      "total": 5.0,
+                      "average": 1.0,
+                      "functions_min": 0.0,
+                      "functions_max": 0.0,
+                      "closures_min": 0.0,
+                      "closures_max": 5.0
                     }"###
                 );
             },
