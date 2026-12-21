@@ -27,4 +27,4 @@ tree-sitter-language="0.1.9"
 cc = "^1.11"
 
 [dev-dependencies]
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
