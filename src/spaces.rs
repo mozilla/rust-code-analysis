@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::Serialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -296,13 +294,11 @@ pub fn metrics<'a, T: ParserTrait>(parser: &'a T, path: &'a Path) -> Option<Func
     let mut children = Vec::new();
     let mut state_stack: Vec<State> = Vec::new();
     let mut last_level = 0;
-    // Initialize nesting_map used for storing nesting information for cognitive
-    // Three type of nesting info: conditionals, functions and lambdas
-    let mut nesting_map = HashMap::<usize, (usize, usize, usize)>::default();
-    nesting_map.insert(node.id(), (0, 0, 0));
-    stack.push((node, 0));
+    // Each node is stored along with the nesting information of its parent,
+    // needed by the cognitive metric
+    stack.push((node, 0, cognitive::Nesting::default()));
 
-    while let Some((node, level)) = stack.pop() {
+    while let Some((node, level, parent_nesting)) = stack.pop() {
         if level < last_level {
             finalize::<T>(&mut state_stack, last_level - level);
             last_level = level;
@@ -333,9 +329,10 @@ pub fn metrics<'a, T: ParserTrait>(parser: &'a T, path: &'a Path) -> Option<Func
             level
         };
 
+        let mut nesting = parent_nesting;
         if let Some(state) = state_stack.last_mut() {
             let last = &mut state.space;
-            T::Cognitive::compute(&node, &mut last.metrics.cognitive, &mut nesting_map);
+            nesting = T::Cognitive::compute(&node, &mut last.metrics.cognitive, parent_nesting);
             T::Cyclomatic::compute(&node, &mut last.metrics.cyclomatic);
             T::Halstead::compute(&node, code, &mut state.halstead_maps);
             T::Loc::compute(&node, &mut last.metrics.loc, func_space, unit);
@@ -350,7 +347,7 @@ pub fn metrics<'a, T: ParserTrait>(parser: &'a T, path: &'a Path) -> Option<Func
         cursor.reset(&node);
         if cursor.goto_first_child() {
             loop {
-                children.push((cursor.node(), new_level));
+                children.push((cursor.node(), new_level, nesting));
                 if !cursor.goto_next_sibling() {
                     break;
                 }
