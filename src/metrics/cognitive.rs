@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::Serialize;
 use serde::ser::{SerializeStruct, Serializer};
 use std::fmt;
@@ -121,15 +119,16 @@ impl Stats {
     }
 }
 
+/// Nesting information of a node: conditionals, functions and lambdas.
+pub type Nesting = (usize, usize, usize);
+
 pub trait Cognitive
 where
     Self: Checker,
 {
-    fn compute(
-        node: &Node,
-        stats: &mut Stats,
-        nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-    );
+    /// Updates `stats` with a node and returns the nesting of the node, to be
+    /// passed as `parent_nesting` when computing its children.
+    fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting;
 }
 
 fn compute_booleans<T: std::cmp::PartialEq + std::convert::From<u16>>(
@@ -191,21 +190,6 @@ fn increment_by_one(stats: &mut Stats) {
     stats.structural += 1;
 }
 
-fn get_nesting_from_map(
-    node: &Node,
-    nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-) -> (usize, usize, usize) {
-    if let Some(parent) = node.parent() {
-        if let Some(n) = nesting_map.get(&parent.id()) {
-            *n
-        } else {
-            (0, 0, 0)
-        }
-    } else {
-        (0, 0, 0)
-    }
-}
-
 fn increment_function_depth<T: std::cmp::PartialEq + std::convert::From<u16>>(
     depth: &mut usize,
     node: &Node,
@@ -231,15 +215,10 @@ fn increase_nesting(stats: &mut Stats, nesting: &mut usize, depth: usize, lambda
 }
 
 impl Cognitive for PythonCode {
-    fn compute(
-        node: &Node,
-        stats: &mut Stats,
-        nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-    ) {
+    fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting {
         use Python::*;
 
-        // Get nesting of the parent
-        let (mut nesting, mut depth, mut lambda) = get_nesting_from_map(node, nesting_map);
+        let (mut nesting, mut depth, mut lambda) = parent_nesting;
 
         match node.kind_id().into() {
             IfStatement | ForStatement | WhileStatement | ConditionalExpression => {
@@ -299,20 +278,15 @@ impl Cognitive for PythonCode {
             }
             _ => {}
         }
-        // Add node to nesting map
-        nesting_map.insert(node.id(), (nesting, depth, lambda));
+        (nesting, depth, lambda)
     }
 }
 
 impl Cognitive for RustCode {
-    fn compute(
-        node: &Node,
-        stats: &mut Stats,
-        nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-    ) {
+    fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting {
         use Rust::*;
         //TODO: Implement macros
-        let (mut nesting, mut depth, mut lambda) = get_nesting_from_map(node, nesting_map);
+        let (mut nesting, mut depth, mut lambda) = parent_nesting;
 
         match node.kind_id().into() {
             IfExpression => {
@@ -350,20 +324,16 @@ impl Cognitive for RustCode {
             }
             _ => {}
         }
-        nesting_map.insert(node.id(), (nesting, depth, lambda));
+        (nesting, depth, lambda)
     }
 }
 
 impl Cognitive for CppCode {
-    fn compute(
-        node: &Node,
-        stats: &mut Stats,
-        nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-    ) {
+    fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting {
         use Cpp::*;
 
         //TODO: Implement macros
-        let (mut nesting, depth, mut lambda) = get_nesting_from_map(node, nesting_map);
+        let (mut nesting, depth, mut lambda) = parent_nesting;
 
         match node.kind_id().into() {
             IfStatement => {
@@ -388,15 +358,15 @@ impl Cognitive for CppCode {
             }
             _ => {}
         }
-        nesting_map.insert(node.id(), (nesting, depth, lambda));
+        (nesting, depth, lambda)
     }
 }
 
 macro_rules! js_cognitive {
     ($lang:ident) => {
-        fn compute(node: &Node, stats: &mut Stats, nesting_map: &mut HashMap<usize, (usize, usize, usize)>) {
+        fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting {
             use $lang::*;
-            let (mut nesting, mut depth, mut lambda) = get_nesting_from_map(node, nesting_map);
+            let (mut nesting, mut depth, mut lambda) = parent_nesting;
 
             match node.kind_id().into() {
                 IfStatement => {
@@ -432,7 +402,7 @@ macro_rules! js_cognitive {
                 }
                 _ => {}
             }
-            nesting_map.insert(node.id(), (nesting, depth, lambda));
+            (nesting, depth, lambda)
         }
     };
 }
@@ -454,14 +424,10 @@ impl Cognitive for TsxCode {
 }
 
 impl Cognitive for JavaCode {
-    fn compute(
-        node: &Node,
-        stats: &mut Stats,
-        nesting_map: &mut HashMap<usize, (usize, usize, usize)>,
-    ) {
+    fn compute(node: &Node, stats: &mut Stats, parent_nesting: Nesting) -> Nesting {
         use Java::*;
 
-        let (mut nesting, depth, mut lambda) = get_nesting_from_map(node, nesting_map);
+        let (mut nesting, depth, mut lambda) = parent_nesting;
 
         match node.kind_id().into() {
             IfStatement => {
@@ -486,7 +452,7 @@ impl Cognitive for JavaCode {
             }
             _ => {}
         }
-        nesting_map.insert(node.id(), (nesting, depth, lambda));
+        (nesting, depth, lambda)
     }
 }
 
