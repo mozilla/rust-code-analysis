@@ -455,17 +455,13 @@ fn main() {
         get_from_ext(&typ)
     };
 
-    let num_jobs = opts
-        .num_jobs
-        .map(|num_jobs| std::cmp::max(2, num_jobs) - 1)
-        .unwrap_or_else(|| {
-            std::cmp::max(
-                2,
-                available_parallelism()
-                    .expect("Unrecoverable: Failed to get thread count")
-                    .get(),
-            ) - 1
-        });
+    // `ConcurrentRunner` already reserves one of these jobs for the thread that
+    // searches for files.
+    let num_jobs = opts.num_jobs.unwrap_or_else(|| {
+        available_parallelism()
+            .expect("Unrecoverable: Failed to get thread count")
+            .get()
+    });
 
     let include = mk_globset(opts.include);
     let exclude = mk_globset(opts.exclude);
