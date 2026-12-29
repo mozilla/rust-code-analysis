@@ -147,12 +147,15 @@ fn act_on_file(path: PathBuf, cfg: &Config) -> std::io::Result<()> {
         if let Some(language) = guess_language(&source, &path).0
             && language == LANG::Cpp
         {
-            let mut results = preproc_lock.lock().unwrap();
+            // Take the lock only to store the results, otherwise the files would
+            // be parsed one at a time.
+            let mut results = PreprocResults::default();
             preprocess(
                 &PreprocParser::new(source, &path, None),
                 &path,
                 &mut results,
             );
+            preproc_lock.lock().unwrap().files.extend(results.files);
         }
         Ok(())
     } else {
