@@ -1,5 +1,6 @@
+use std::fmt::Debug;
 use std::fs::{File, create_dir_all};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -118,6 +119,21 @@ trait WriteFile {
         File::create(format_path).unwrap()
     }
 
+    /// Runs `write` on a buffered output file.
+    ///
+    /// Serializers issue a write for each token, so writing directly to a
+    /// `File` would cost a system call per token.
+    fn write_buffered<E: Debug>(
+        path: PathBuf,
+        output_path: &Path,
+        write: impl FnOnce(&mut BufWriter<File>) -> Result<(), E>,
+    ) {
+        let mut writer = BufWriter::new(Self::open_file(path, output_path));
+        write(&mut writer).unwrap();
+        // Errors are ignored when a `BufWriter` is dropped, so flush explicitly.
+        writer.flush().unwrap();
+    }
+
     fn with_writer<T: Serialize>(content: T, path: PathBuf, output_path: &Path);
 }
 
@@ -148,7 +164,9 @@ impl WriteFile for Json {
     const EXTENSION: &'static str = ".json";
 
     fn with_writer<T: Serialize>(content: T, path: PathBuf, output_path: &Path) {
-        serde_json::to_writer(Self::open_file(path, output_path), &content).unwrap()
+        Self::write_buffered(path, output_path, |writer| {
+            serde_json::to_writer(writer, &content)
+        });
     }
 }
 
@@ -160,7 +178,9 @@ impl WritePrettyFile for Json {
         pretty: bool,
     ) {
         if pretty {
-            serde_json::to_writer_pretty(Self::open_file(path, output_path), &content).unwrap();
+            Self::write_buffered(path, output_path, |writer| {
+                serde_json::to_writer_pretty(writer, &content)
+            });
         } else {
             Self::with_writer(content, path, output_path);
         }
@@ -220,7 +240,9 @@ impl WriteFile for Yaml {
     const EXTENSION: &'static str = ".yml";
 
     fn with_writer<T: Serialize>(content: T, path: PathBuf, output_path: &Path) {
-        serde_yaml::to_writer(Self::open_file(path, output_path), &content).unwrap()
+        Self::write_buffered(path, output_path, |writer| {
+            serde_yaml::to_writer(writer, &content)
+        });
     }
 }
 
@@ -230,6 +252,8 @@ impl WriteFile for Cbor {
     const EXTENSION: &'static str = ".cbor";
 
     fn with_writer<T: Serialize>(content: T, path: PathBuf, output_path: &Path) {
-        serde_cbor::to_writer(Self::open_file(path, output_path), &content).unwrap()
+        Self::write_buffered(path, output_path, |writer| {
+            serde_cbor::to_writer(writer, &content)
+        });
     }
 }
